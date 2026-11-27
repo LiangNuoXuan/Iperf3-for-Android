@@ -108,9 +108,14 @@ class MainActivity : FlutterActivity() {
                 }
 
                 // 逐行实时回传（iperf3 文本模式原生输出）
-                process.inputStream.bufferedReader().forEachLine { line ->
-                    emit(mapOf("type" to "line", "data" to line))
+                val reader = process.inputStream.bufferedReader()
+                var line: String? = null
+                while (runningProcess.get() === process &&
+                    reader.readLine().also { line = it } != null
+                ) {
+                    line?.let { emit(mapOf("type" to "line", "data" to it)) }
                 }
+
 
                 val exitCode = process.waitFor()
                 runningProcess.compareAndSet(process, null)

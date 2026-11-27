@@ -31,27 +31,34 @@ class HelpPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          const SizedBox(height: 8),
-          // 参数表
-          ..._items.map((e) => ListTile(
-            dense: true,
-            title: Text(e.$1,
+          // 参数表(数据结构影响)
+          ..._items.map(
+            (e) => ListTile(
+              dense: true,
+              title: Text(
+                e.$1,
                 style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w600,
-                    color: cs.primary)),
-            subtitle: Text(e.$2, style: const TextStyle(fontSize: 13)),
-            trailing: Text(e.$3,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  color: cs.primary,
+                ),
+              ),
+              subtitle: Text(e.$2, style: const TextStyle(fontSize: 13)),
+              trailing: Text(
+                e.$3,
                 style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: Colors.grey.shade500)),
-          )),
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.all(16),
             child: Text(
               '提示：命令中含空格的值用引号包裹，\n'
-                  '如 --bind "192.168.1.100"',
+              '如 --bind "192.168.1.100"',
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ),

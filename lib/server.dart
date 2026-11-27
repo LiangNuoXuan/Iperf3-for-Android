@@ -30,11 +30,11 @@ class Iperf3Service {
   }
 
   /// 强制停止当前测试
-  Future<void> stop() async {
+  Future<bool> stop() async {
     try {
-      await _method.invokeMethod('stopTest');
+      return await _method.invokeMethod('stopTest') as bool;
     } on PlatformException {
-      // 没有进程在跑，忽略
+      return false;
     }
   }
 

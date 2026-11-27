@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import 'server.dart';
 import 'help_page.dart';
 
@@ -15,9 +17,11 @@ class Iperf3App extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
       darkTheme: ThemeData(
-          colorSchemeSeed: Colors.blue,
-          brightness: Brightness.dark,
-          useMaterial3: true),
+        colorSchemeSeed: Colors.blue,
+        // 生成暗色
+        brightness: Brightness.dark,
+        useMaterial3: true,
+      ),
       home: const HomePage(),
     );
   }
@@ -34,26 +38,27 @@ class _HomePageState extends State<HomePage> {
   final _service = Iperf3Service();
   final _ctrl = TextEditingController(text: '-c 192.168.1.1');
   final _terminalCtrl = ScrollController();
-
   bool _busy = false;
+  bool _stoppingByUser = false; // 主动停止标记：过滤杀进程产生的 error
   String _ip = '获取中...';
   String _mac = '获取中...';
   StreamSubscription<IperfEvent>? _sub;
-
   final List<String> _terminalLines = [];
 
   @override
+  // 创建
   void initState() {
     super.initState();
     _loadDeviceInfo();
-
     _sub = _service.stream.listen((e) {
       if (e.done) {
         if (mounted) setState(() => _busy = false);
+        _stoppingByUser = false;
         return;
       }
       if (e.line == null) return;
-      setState(() => _terminalLines.add(e.line!)); // 原样显示
+      if (_stoppingByUser && e.line!.contains('error')) return;
+      setState(() => _terminalLines.add(e.line!));
       _scrollToBottom();
     });
   }
@@ -81,9 +86,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _run() async {
+    // ignore: avoid_print
+    print('[IP3] _run called, busy=$_busy');
     if (_busy) return;
     setState(() {
       _busy = true;
+      _stoppingByUser = false;
       _terminalLines.clear();
       _terminalLines.add('\$ iperf3 ${_ctrl.text}');
     });
@@ -102,13 +110,20 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _stop() async {
-    await _service.stop();
+    // ignore: avoid_print
+    print('[IP3] _stop called, busy=$_busy');
+    _stoppingByUser = true; // 标记主动停止
     if (mounted) {
       setState(() {
         _busy = false;
-        _terminalLines.add('^C  已停止');
+        _terminalLines.add('正在请求停止...');
       });
       _scrollToBottom();
+    }
+    try {
+      await _service.stop();
+    } catch (_) {
+      // 无进程等情况，静默处理
     }
   }
 
@@ -122,74 +137,142 @@ class _HomePageState extends State<HomePage> {
         actions: [
           IconButton(
             icon: const Icon(Icons.help_outline),
+            // 提示文字
             tooltip: '参数帮助',
-            onPressed: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => const HelpPage())),
+            onPressed: () => Navigator.push(
+              context,
+              // push [context,新页面] builder 出 新页面
+              MaterialPageRoute(builder: (_) => const HelpPage()),
+            ),
           ),
         ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
+          // 撑满
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // ===== 命令输入框：右侧按钮既是开始也是停止 =====
+            // ===== 命令输入框 =====
             TextField(
               controller: _ctrl,
-              enabled: !_busy,
               keyboardType: TextInputType.text,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
               decoration: InputDecoration(
+                // 悬浮在边框上的标签
+                labelText: 'iperf3 Command',
+                // 框内左侧
                 prefix: Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: Text('iperf3',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: cs.primary,
-                      )),
-                ),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _busy ? Icons.stop : Icons.play_arrow,
-                    color: _busy ? Colors.redAccent : cs.primary,
+                  child: Text(
+                    'iperf3',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: cs.primary,
+                    ),
                   ),
-                  tooltip: _busy ? '停止' : '运行',
-                  onPressed: _busy ? _stop : _run,
                 ),
                 filled: true,
+                // 是否填充背景色
                 fillColor: cs.surfaceContainerHighest.withAlpha(60),
                 border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  // 四周一圈描边
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 hintText: '-c <ip>',
+                // 提示文字
                 hintStyle: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    color: Colors.grey.shade500),
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  color: Colors.grey.shade500,
+                ),
               ),
               onSubmitted: (_) => _busy ? null : _run(),
             ),
-            const SizedBox(height: 8),
-
-            // ===== IP / MAC 信息行 =====
+            const SizedBox(height: 12),
+            // ===== 操作按钮行：开始 / 停止 =====
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('IP: $_ip',
-                    style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: cs.onSurface.withAlpha(150))),
-                Text('MAC: $_mac',
-                    style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                        color: cs.onSurface.withAlpha(150))),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.primary,
+                        foregroundColor: cs.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _busy ? null : _run,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.play_arrow, size: 20),
+                          SizedBox(width: 6),
+                          Text('开始'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _busy ? _stop : null,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: const [
+                          Icon(Icons.stop, size: 20),
+                          SizedBox(width: 6),
+                          Text('停止'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 12),
-
+            const SizedBox(height: 8),
+            // ===== IP / MAC 信息行 =====
+            Padding(
+              padding: const EdgeInsetsGeometry.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'IP: $_ip',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: cs.onSurface.withAlpha(150),
+                    ),
+                  ),
+                  Text(
+                    'MAC: $_mac',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: cs.onSurface.withAlpha(150),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             // ===== 终端窗口 =====
             Expanded(
               child: Container(
@@ -222,9 +305,7 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-
             const SizedBox(height: 8),
-
             // ===== 底部 GitHub 地址 =====
             Center(
               child: Text(
@@ -232,7 +313,6 @@ class _HomePageState extends State<HomePage> {
                 style: TextStyle(
                   fontSize: 12,
                   color: cs.primary.withAlpha(160),
-                  decoration: TextDecoration.underline,
                 ),
               ),
             ),
@@ -243,6 +323,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
+  // 销毁
   void dispose() {
     _sub?.cancel();
     _terminalCtrl.dispose();
