@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'server.dart';
 import 'help_page.dart';
@@ -42,6 +44,7 @@ class _HomePageState extends State<HomePage> {
   bool _stoppingByUser = false; // 主动停止标记：过滤杀进程产生的 error
   String _ip = '获取中...';
   String _mac = '获取中...';
+  static const _prefKey = 'last_command';
   StreamSubscription<IperfEvent>? _sub;
   final List<String> _terminalLines = [];
 
@@ -50,6 +53,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _loadDeviceInfo();
+    _loadLastCommand();
     _sub = _service.stream.listen((e) {
       if (e.done) {
         if (mounted) setState(() => _busy = false);
@@ -73,6 +77,18 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  /// 恢复时机:页面初始化时读取一次,填入输入框
+  Future<void> _loadLastCommand() async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getString(_prefKey);
+    if (last != null && last.isNotEmpty && mounted) {
+      _ctrl.text = last;
+      _ctrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: last.length), // 光标移到末尾
+      );
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_terminalCtrl.hasClients) {
@@ -89,6 +105,21 @@ class _HomePageState extends State<HomePage> {
     // ignore: avoid_print
     print('[IP3] _run called, busy=$_busy');
     if (_busy) return;
+
+    final command = _ctrl.text.trim();
+
+    // 空命令不保存也不启动,避免下次启动输入框空白
+    if (command.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请输入命令,如: -c 192.168.1.1')));
+      return;
+    }
+
+    // 非空 → 覆盖式保存,只保留这一条
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefKey, command);
+
     setState(() {
       _busy = true;
       _stoppingByUser = false;
@@ -305,14 +336,28 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
             // ===== 底部 GitHub 地址 =====
             Center(
-              child: Text(
-                'github.com/davidBar-On/android-iperf3',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: cs.primary.withAlpha(160),
+              child: TextButton(
+                onPressed: () async {
+                  final url = Uri.parse(
+                    'https://github.com/davidBar-On/android-iperf3',
+                  );
+                  if (!await launchUrl(
+                    url,
+                    mode: LaunchMode.externalApplication,
+                  )) {
+                    // 打开失败时的兜底(可选)
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('无法打开浏览器')));
+                  }
+                },
+                child: Text(
+                  'GitHub',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.primary.withAlpha(160),
+                  ),
                 ),
               ),
             ),
