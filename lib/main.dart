@@ -341,7 +341,7 @@ class _HomePageState extends State<HomePage> {
               child: TextButton(
                 onPressed: () async {
                   final url = Uri.parse(
-                    'https://github.com/davidBar-On/android-iperf3',
+                    'https://github.com/LiangNuoXuan/Iperf3-for-Android',
                   );
                   if (!await launchUrl(
                     url,
